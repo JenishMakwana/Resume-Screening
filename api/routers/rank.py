@@ -92,6 +92,7 @@ async def rank_candidates(
     # ── Process Each Resume ───────────────────────────────────
     candidates: list[CandidateResultResponse] = []
     errors:     list[dict]                    = []
+    
 
     for file in resumes:
         tmp_path = None
@@ -170,6 +171,8 @@ async def rank_candidates(
         total      = len(candidates),
         candidates = candidates,
     )
+
+    
 
     # Include partial errors as a header if any resumes failed
     if errors:

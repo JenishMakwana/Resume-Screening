@@ -13,7 +13,8 @@ import os
 # CONFIG
 # ─────────────────────────────────────────────
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
-RANK_ENDPOINT = f"{API_BASE_URL}/api/rank"
+RANK_ENDPOINT = os.getenv("API_BASE_URL", "http://localhost:5678/webhook/resume-ranker")
+
 
 st.set_page_config(
     page_title="AI Resume Ranker",

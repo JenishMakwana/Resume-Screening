@@ -199,11 +199,7 @@ def skill_present(skill: str, resume_text: str) -> tuple[bool, str]:
     all_forms = normalize_skill(skill)
 
     for form in all_forms:
-        # ── 1. Direct substring match ──────────────────────
-        if form in resume_text:
-            return True, form
-
-        # ── 2. Word / phrase boundary match ────────────────
+        # ── 1. Word / phrase boundary match ────────────────
         pattern = r'\b' + re.escape(form) + r'\b'
         if re.search(pattern, resume_text):
             return True, form

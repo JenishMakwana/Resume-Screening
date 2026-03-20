@@ -1,363 +1,507 @@
 """
-frontend/UI2.py
-────────────────
-Streamlit frontend — calls FastAPI at API_BASE_URL instead of importing backend directly.
-Run with:  streamlit run frontend/UI2.py
+Streamlit frontend for resume ranking via FastAPI.
+Run with: streamlit run frontend/app.py
 """
 
-import streamlit as st
-import requests
 import os
 
-# ─────────────────────────────────────────────
-# CONFIG
-# ─────────────────────────────────────────────
+import requests
+import streamlit as st
+
+
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
-RANK_ENDPOINT = os.getenv("API_BASE_URL", "http://localhost:5678/webhook/resume-ranker")
+RANK_ENDPOINT = f"{API_BASE_URL}/api/rank"
 
 
 st.set_page_config(
-    page_title="AI Resume Ranker",
-    page_icon="🎯",
+    page_title="Resume Screening",
+    page_icon="AI",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="collapsed",
 )
 
-# ─────────────────────────────────────────────
-# CUSTOM CSS  (unchanged from your design)
-# ─────────────────────────────────────────────
-st.markdown("""
+
+st.markdown(
+    """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Sora:wght@600;700&display=swap');
 
-html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
-.stApp { background: #0f1117; color: #e2e8f0; }
+html, body, [class*="css"] { font-family: 'Manrope', sans-serif; }
+.stApp {
+    color: #172033;
+    background:
+        radial-gradient(circle at top left, rgba(83, 111, 255, 0.08), transparent 22%),
+        radial-gradient(circle at top right, rgba(255, 179, 71, 0.08), transparent 18%),
+        linear-gradient(180deg, #f7f8fc 0%, #f1f4f9 100%);
+}
+[data-testid="stHeader"] { background: rgba(247, 248, 252, 0.94); }
+[data-testid="stSidebar"] { display: none; }
+.block-container { max-width: 1440px; padding-top: 2.6rem; padding-bottom: 1rem; }
 
-.hero-header {
-    background: linear-gradient(135deg, #1a1f2e 0%, #16213e 50%, #0f3460 100%);
-    border: 1px solid rgba(99,179,237,0.15); border-radius: 16px;
-    padding: 2.5rem 3rem; margin-bottom: 2rem; position: relative; overflow: hidden;
+.topbar, .panel, .results-shell {
+    background: rgba(255, 255, 255, 0.98);
+    border: 1px solid #dde3ee;
+    border-radius: 18px;
+    box-shadow: 0 14px 30px rgba(28, 39, 60, 0.05);
 }
-.hero-header::before {
-    content:''; position:absolute; top:-50%; right:-10%;
-    width:400px; height:400px;
-    background:radial-gradient(circle,rgba(99,179,237,0.08) 0%,transparent 70%);
+.screening-marker + div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+    background: rgba(255, 255, 255, 0.98);
+    border: 1px solid #dde3ee;
+    border-radius: 18px;
+    padding: 0.85rem;
+    box-shadow: 0 14px 30px rgba(28, 39, 60, 0.05);
 }
-.hero-title {
-    font-family:'Space Grotesk',sans-serif; font-size:2.2rem; font-weight:700;
-    background:linear-gradient(135deg,#63b3ed,#a78bfa);
-    -webkit-background-clip:text; -webkit-text-fill-color:transparent; margin:0 0 0.4rem 0;
+.topbar {
+    padding: 0.9rem 1rem;
+    margin-bottom: 0.7rem;
 }
-.hero-subtitle { color:#94a3b8; font-size:1rem; margin:0; }
+.topbar-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    align-items: center;
+}
+.eyebrow {
+    color: #365dff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.title {
+    margin: 0.22rem 0 0.12rem;
+    color: #0f172a;
+    font-family: 'Sora', sans-serif;
+    font-size: 1.5rem;
+    font-weight: 700;
+}
+.subtitle {
+    color: #596b87;
+    font-size: 0.84rem;
+    line-height: 1.35;
+}
+.panel, .results-shell {
+    padding: 0.8rem 0.9rem;
+    margin-bottom: 0.65rem;
+}
 .section-title {
-    font-family:'Space Grotesk',sans-serif; font-size:1rem; font-weight:600;
-    color:#63b3ed; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:1rem;
+    margin: 0;
+    color: #0f172a;
+    font-size: 0.95rem;
+    font-weight: 800;
 }
-.fit-badge {
-    display:inline-block; padding:0.25rem 0.9rem; border-radius:999px;
-    font-size:0.8rem; font-weight:600; letter-spacing:0.04em;
+.section-copy {
+    margin-top: 0.16rem;
+    color: #62748e;
+    font-size: 0.8rem;
+    line-height: 1.35;
 }
-.fit-strong  { background:rgba(104,211,145,0.15); color:#68d391; border:1px solid rgba(104,211,145,0.3); }
-.fit-good    { background:rgba(99,179,237,0.15);  color:#63b3ed; border:1px solid rgba(99,179,237,0.3); }
-.fit-moderate{ background:rgba(246,173,85,0.15);  color:#f6ad55; border:1px solid rgba(246,173,85,0.3); }
-.fit-weak    { background:rgba(252,129,129,0.15); color:#fc8181; border:1px solid rgba(252,129,129,0.3); }
+.upload-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.7rem;
+    align-items: center;
+    margin-top: 0.55rem;
+    padding: 0.7rem 0.8rem;
+    border-radius: 12px;
+    border: 1px solid #e1e5ef;
+    background: #f7f8fc;
+}
+.upload-name { color: #0f172a; font-size: 0.9rem; font-weight: 700; }
+.upload-meta { color: #64748b; font-size: 0.8rem; }
+.fit-badge, .skill-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.28rem 0.62rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+.fit-strong, .skill-matched { background: #dcfce7; color: #166534; }
+.fit-good { background: #dbeafe; color: #1d4ed8; }
+.fit-moderate { background: #fef3c7; color: #92400e; }
+.fit-weak, .skill-missing { background: #fee2e2; color: #b91c1c; }
 .rank-badge {
-    display:inline-flex; align-items:center; justify-content:center;
-    width:2.5rem; height:2.5rem; border-radius:50%;
-    font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:1rem; margin-right:0.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    background: #edf2ff;
+    color: #365dff;
+    font-size: 0.78rem;
+    font-weight: 800;
 }
-.rank-1 { background:linear-gradient(135deg,#f6d365,#fda085); color:#1a1a1a; }
-.rank-2 { background:linear-gradient(135deg,#c0c0c0,#e8e8e8); color:#1a1a1a; }
-.rank-3 { background:linear-gradient(135deg,#cd7f32,#e8a96a); color:#1a1a1a; }
-.rank-other { background:#2d3748; color:#94a3b8; }
-.score-display {
-    text-align:center; padding:1rem;
-    background:rgba(99,179,237,0.06); border-radius:12px; border:1px solid rgba(99,179,237,0.1);
+.summary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
 }
-.score-number {
-    font-family:'Space Grotesk',sans-serif; font-size:2.8rem; font-weight:700;
-    background:linear-gradient(135deg,#63b3ed,#a78bfa);
-    -webkit-background-clip:text; -webkit-text-fill-color:transparent; line-height:1;
+.summary-table th {
+    text-align: left;
+    color: #64748b;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 0.8rem;
+    border-bottom: 1px solid #e2e8f0;
 }
-.score-label { color:#64748b; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.1em; margin-top:0.3rem; }
-.info-row { display:flex; gap:1.5rem; flex-wrap:wrap; margin:0.75rem 0; }
-.info-item { display:flex; align-items:center; gap:0.4rem; color:#94a3b8; font-size:0.875rem; }
-.info-item strong { color:#e2e8f0; }
-.skill-tag { display:inline-block; padding:0.2rem 0.65rem; border-radius:6px; font-size:0.78rem; font-weight:500; margin:0.15rem; }
-.skill-matched { background:rgba(104,211,145,0.12); color:#68d391; border:1px solid rgba(104,211,145,0.25); }
-.skill-missing  { background:rgba(252,129,129,0.12); color:#fc8181; border:1px solid rgba(252,129,129,0.25); }
-.progress-wrap { margin:0.5rem 0; }
-.progress-label { display:flex; justify-content:space-between; font-size:0.8rem; color:#94a3b8; margin-bottom:0.3rem; }
-.progress-bar-bg { background:#2d3748; border-radius:999px; height:8px; overflow:hidden; }
-.progress-bar-fill { height:100%; border-radius:999px; background:linear-gradient(90deg,#63b3ed,#a78bfa); }
-.insight-box {
-    background:rgba(167,139,250,0.08); border:1px solid rgba(167,139,250,0.2);
-    border-left:3px solid #a78bfa; border-radius:0 10px 10px 0;
-    padding:1rem 1.25rem; color:#c4b5fd; font-size:0.9rem; line-height:1.6;
+.summary-table td {
+    padding: 0.8rem;
+    border-bottom: 1px solid #edf1f7;
+    color: #1f2937;
 }
-.exp-row { display:grid; grid-template-columns:repeat(3,1fr); gap:0.75rem; margin-top:0.5rem; }
-.exp-item { background:rgba(99,179,237,0.06); border:1px solid rgba(99,179,237,0.1); border-radius:10px; padding:0.75rem 1rem; }
-.exp-item-label { font-size:0.72rem; text-transform:uppercase; letter-spacing:0.08em; color:#64748b; margin-bottom:0.3rem; }
-.exp-item-value { font-size:0.9rem; font-weight:500; color:#e2e8f0; }
-.summary-table { width:100%; border-collapse:collapse; font-size:0.875rem; }
-.summary-table th { background:rgba(99,179,237,0.1); color:#63b3ed; padding:0.65rem 1rem; text-align:left; font-weight:600; border-bottom:1px solid rgba(99,179,237,0.15); }
-.summary-table td { padding:0.65rem 1rem; border-bottom:1px solid rgba(255,255,255,0.04); color:#cbd5e1; }
-.summary-table tr:hover td { background:rgba(99,179,237,0.04); }
-.styled-divider { height:1px; background:linear-gradient(90deg,transparent,rgba(99,179,237,0.3),transparent); margin:2rem 0; }
-.stTextInput>div>div>input,.stTextArea>div>div>textarea,.stNumberInput>div>div>input {
-    background:#1e2433!important; border:1px solid rgba(99,179,237,0.2)!important;
-    border-radius:8px!important; color:#e2e8f0!important;
+.progress-wrap { margin: 0.55rem 0; }
+.progress-label {
+    display: flex;
+    justify-content: space-between;
+    color: #64748b;
+    font-size: 0.8rem;
+    margin-bottom: 0.24rem;
 }
-.stMultiSelect>div>div { background:#1e2433!important; border:1px solid rgba(99,179,237,0.2)!important; border-radius:8px!important; }
-.stButton>button {
-    background:linear-gradient(135deg,#3b82f6,#8b5cf6)!important; color:white!important;
-    border:none!important; border-radius:10px!important; padding:0.65rem 2rem!important;
-    font-weight:600!important; font-size:1rem!important; width:100%;
+.progress-bar-bg {
+    height: 8px;
+    border-radius: 999px;
+    background: #e5e7eb;
+    overflow: hidden;
 }
-div[data-testid="stExpander"] { background:#1e2433!important; border:1px solid rgba(99,179,237,0.12)!important; border-radius:10px!important; }
+.progress-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2563eb, #60a5fa);
+}
+.mini-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+}
+.mini-box {
+    background: #f7f8fc;
+    border: 1px solid #e1e5ef;
+    border-radius: 12px;
+    padding: 0.72rem;
+}
+.mini-label {
+    color: #64748b;
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+.mini-value {
+    margin-top: 0.18rem;
+    color: #0f172a;
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+.skills-wall {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+.text-card, .strength-card {
+    background: #f7f8fc;
+    border: 1px solid #e1e5ef;
+    border-radius: 12px;
+    padding: 0.78rem;
+    color: #334155;
+    font-size: 0.88rem;
+    line-height: 1.45;
+}
+.strength-stack {
+    display: grid;
+    gap: 0.5rem;
+}
+.stTextInput input, .stTextArea textarea, .stNumberInput input, .stMultiSelect [data-baseweb="select"] > div {
+    border-radius: 12px !important;
+    background: #ffffff !important;
+    border: 1px solid #e1e5ef !important;
+    color: #0f172a !important;
+}
+.stTextArea textarea { min-height: 120px !important; }
+.stMarkdown p { margin-bottom: 0.2rem; }
+.stTabs {
+    margin-top: -0.15rem;
+    border-bottom: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+}
+.stTabs > div {
+    border-bottom: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+}
+div[data-testid="stTabs"] {
+    border-bottom: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+}
+div[data-testid="stTabs"] > div {
+    border-bottom: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+}
+.stFileUploader section {
+    border-radius: 12px !important;
+    background: #ffffff !important;
+    border: 1px dashed #c5cfdf !important;
+}
+.stButton > button {
+    min-height: 2.8rem;
+    border-radius: 12px !important;
+    border: none !important;
+    background: linear-gradient(135deg, #365dff, #6784ff) !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+}
+.stTabs [data-baseweb="tab-list"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    background: #e7eaf2;
+    padding: 0.32rem;
+    border-radius: 16px;
+    border-bottom: none !important;
+    box-shadow: none !important;
+}
+.stTabs [data-baseweb="tab"] {
+    height: 40px;
+    border-radius: 13px !important;
+    background: transparent;
+    color: #4f6077;
+    font-weight: 700;
+    padding-left: 1rem;
+    padding-right: 1rem;
+    justify-content: center;
+    border-bottom: none !important;
+}
+.stTabs [aria-selected="true"] {
+    background: linear-gradient(135deg, #365dff, #6784ff) !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+    border-bottom: none !important;
+}
+.stTabs [data-baseweb="tab-highlight"] {
+    display: none !important;
+}
+.stTabs::before,
+.stTabs::after,
+div[data-testid="stTabs"]::before,
+div[data-testid="stTabs"]::after,
+div[data-testid="stTabs"] > div::before,
+div[data-testid="stTabs"] > div::after {
+    display: none !important;
+    content: none !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+.stTabs [role="tablist"]::after,
+.stTabs [role="tablist"]::before {
+    display: none !important;
+    content: none !important;
+}
+@media (max-width: 1000px) {
+    .topbar-grid, .mini-grid { grid-template-columns: 1fr; }
+}
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 
-# ─────────────────────────────────────────────
-# HELPERS
-# ─────────────────────────────────────────────
 def fit_badge(category: str) -> str:
-    cat = category.lower()
-    css = "fit-strong" if "strong" in cat else "fit-good" if "good" in cat else "fit-moderate" if "moderate" in cat else "fit-weak"
+    text = (category or "").lower()
+    css = "fit-strong" if "strong" in text else "fit-good" if "good" in text else "fit-moderate" if "moderate" in text else "fit-weak"
     return f'<span class="fit-badge {css}">{category}</span>'
+
 
 def progress_bar(label: str, value_str: str) -> str:
     try:
-        val = float(str(value_str).replace("%", "").strip())
+        value = max(0.0, min(100.0, float(str(value_str).replace("%", "").strip())))
     except Exception:
-        val = 0
-    return f"""<div class="progress-wrap">
-        <div class="progress-label"><span>{label}</span><span>{value_str}</span></div>
-        <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:{val}%"></div></div>
-    </div>"""
+        value = 0.0
+    return f"""<div class="progress-wrap"><div class="progress-label"><span>{label}</span><span>{value:.0f}%</span></div><div class="progress-bar-bg"><div class="progress-bar-fill" style="width:{value}%"></div></div></div>"""
+
 
 def rank_badge(rank: int) -> str:
-    css = {1:"rank-1",2:"rank-2",3:"rank-3"}.get(rank,"rank-other")
-    return f'<span class="rank-badge {css}">#{rank}</span>'
+    return f'<span class="rank-badge">#{rank}</span>'
+
 
 def skill_tags(skills: list, tag_class: str) -> str:
-    return " ".join(f'<span class="skill-tag {tag_class}">{s}</span>' for s in skills)
+    tags = "".join(f'<span class="skill-tag {tag_class}">{skill}</span>' for skill in skills)
+    return f'<div class="skills-wall">{tags}</div>'
 
 
-# ─────────────────────────────────────────────
-# HERO HEADER
-# ─────────────────────────────────────────────
-st.markdown("""
-<div class="hero-header">
-    <p class="hero-title">🎯 AI Resume Ranker</p>
-    <p class="hero-subtitle">Upload resumes and define a job description to intelligently rank candidates using AI.</p>
-</div>""", unsafe_allow_html=True)
+if "results" not in st.session_state:
+    st.session_state["results"] = None
+if "last_job_title" not in st.session_state:
+    st.session_state["last_job_title"] = ""
 
 
-# ─────────────────────────────────────────────
-# INPUTS
-# ─────────────────────────────────────────────
-left_col, right_col = st.columns([1.1, 0.9], gap="large")
+st.markdown(
+    f"""
+<div class="topbar">
+    <div class="topbar-grid">
+        <div>
+            <div class="eyebrow">Resume Screening Platform</div>
+            <div class="title">Candidate Intelligence Dashboard</div>
+            <div class="subtitle">Screen candidates, compare matches, and review decision-ready rankings from one compact workspace.</div>
+        </div>
+    </div>
+</div>
+""",
+    unsafe_allow_html=True,
+)
 
-with left_col:
-    st.markdown('<div class="section-title">📋 Job Description</div>', unsafe_allow_html=True)
-    job_title        = st.text_input("Job Title *", placeholder="e.g. Senior Python Developer")
-    job_description  = st.text_area("Job Description", placeholder="Paste the full job description here...", height=130)
-    required_skills  = st.text_input("Required Skills (comma-separated) *", placeholder="Python, FastAPI, PostgreSQL, Docker")
-    preferred_skills = st.text_input("Preferred Skills (comma-separated)", placeholder="Kubernetes, Terraform, React")
-    c1, c2 = st.columns(2)
-    with c1:
-        min_experience = st.number_input("Min Experience (years)", min_value=0, max_value=30, value=2)
-    with c2:
-        education = st.multiselect("Education", ["B.Tech", "M.Tech", "MBA", "BCA", "MCA", "PhD", "Diploma"])
+screening_tab, results_tab = st.tabs(["Screening", "Results"])
 
-with right_col:
-    st.markdown('<div class="section-title">📂 Upload Resumes</div>', unsafe_allow_html=True)
-    uploaded_files = st.file_uploader(
-        "Drop resumes here", type=["pdf", "docx", "txt"],
-        accept_multiple_files=True, label_visibility="collapsed"
-    )
-    if uploaded_files:
-        st.markdown(f"""
-        <div style="background:rgba(104,211,145,0.08);border:1px solid rgba(104,211,145,0.2);
-             border-radius:10px;padding:0.75rem 1rem;margin-top:0.5rem;">
-            ✅ <strong style="color:#68d391">{len(uploaded_files)} file(s)</strong>
-            <span style="color:#94a3b8"> ready for analysis</span>
-        </div>""", unsafe_allow_html=True)
-        for f in uploaded_files:
-            size_kb = len(f.getbuffer()) / 1024
-            st.markdown(f'<div style="color:#64748b;font-size:0.8rem;padding:0.15rem 0.5rem;">📄 {f.name} — {size_kb:.1f} KB</div>', unsafe_allow_html=True)
+with screening_tab:
+    st.markdown('<div class="screening-marker"></div>', unsafe_allow_html=True)
+    left, right = st.columns([1.08, 0.92], gap="medium")
+    with left:
+        st.markdown('<div class="panel"><div class="section-title">Job configuration</div><div class="section-copy">Define the role and evaluation criteria.</div></div>', unsafe_allow_html=True)
+        job_title = st.text_input("Job Title *", placeholder="Senior Python Developer")
+        job_description = st.text_area("Job Description", placeholder="Paste role scope, responsibilities, and requirements...", height=120)
+        c1, c2 = st.columns(2, gap="small")
+        with c1:
+            required_skills = st.text_input("Required Skills *", placeholder="Python, FastAPI, PostgreSQL, Docker")
+            min_experience = st.number_input("Min Experience", min_value=0, max_value=30, value=2)
+        with c2:
+            preferred_skills = st.text_input("Preferred Skills", placeholder="Kubernetes, Terraform, React")
+            education = st.multiselect("Education", ["B.Tech", "M.Tech", "MBA", "BCA", "MCA", "PhD", "Diploma", "B.Sc"])
 
-    st.markdown("<br>", unsafe_allow_html=True)
-    rank_btn = st.button("🚀 Rank Candidates", use_container_width=True)
+    with right:
+        st.markdown('<div class="panel"><div class="section-title">Resume upload</div><div class="section-copy">Upload the candidate files for this screening run.</div></div>', unsafe_allow_html=True)
+        uploaded_files = st.file_uploader("Upload resumes", type=["pdf", "docx", "txt"], accept_multiple_files=True, label_visibility="collapsed")
+        if uploaded_files:
+            rows = []
+            for file in uploaded_files:
+                size_kb = len(file.getbuffer()) / 1024
+                rows.append(f'<div class="upload-item"><div><div class="upload-name">{file.name}</div><div class="upload-meta">{(file.type or "unknown").upper()}</div></div><div class="upload-meta">{size_kb:.1f} KB</div></div>')
+            st.markdown(f'<div class="panel"><div class="section-title">{len(uploaded_files)} file(s) selected</div><div class="section-copy">Ready for ranking.</div>{"".join(rows)}</div>', unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="panel"><div class="section-title">No files uploaded</div><div class="section-copy">Add resumes to start the screening process.</div></div>', unsafe_allow_html=True)
 
-
-# ─────────────────────────────────────────────
-# CALL FastAPI
-# ─────────────────────────────────────────────
-if rank_btn:
-
-    if not job_title or not required_skills:
-        st.warning("⚠️ Please fill in the required fields: Job Title and Required Skills.")
-        st.stop()
-    if not uploaded_files:
-        st.warning("⚠️ Please upload at least one resume.")
-        st.stop()
-
-    with st.spinner():
-        try:
-            # Build multipart form-data
-            files_payload = [
-                ("resumes", (f.name, f.getbuffer(), f.type or "application/octet-stream"))
-                for f in uploaded_files
-            ]
-            form_data = {
-                "job_title":        job_title,
-                "job_description":  job_description,
-                "required_skills":  required_skills,
-                "preferred_skills": preferred_skills,
-                "min_experience":   str(min_experience),
-                "education":        ",".join(education),
-            }
-
-            response = requests.post(
-                RANK_ENDPOINT,
-                data  = form_data,
-                files = files_payload,
-                timeout = 300,     # 5 min — LLM calls can be slow
-            )
-            response.raise_for_status()
-            api_result = response.json()
-
-        except requests.exceptions.ConnectionError:
-            st.error(f"❌ Cannot connect to API at `{API_BASE_URL}`. Is the server running?\n\n`uvicorn api.main:app --reload`")
+    if st.button("Rank candidates", use_container_width=True):
+        if not job_title or not required_skills:
+            st.warning("Please fill in the required fields: Job Title and Required Skills.")
             st.stop()
-        except requests.exceptions.Timeout:
-            st.error("❌ API request timed out. Try fewer resumes or check the server.")
-            st.stop()
-        except requests.exceptions.HTTPError as e:
-            st.error(f"❌ API Error {response.status_code}: {response.text}")
+        if not uploaded_files:
+            st.warning("Please upload at least one resume.")
             st.stop()
 
-    candidates = api_result["candidates"]
-    st.success(f"✅ Ranking Complete — {len(candidates)} candidate(s) processed")
+        with st.spinner("Ranking candidates..."):
+            try:
+                files_payload = [("resumes", (file.name, file.getbuffer(), file.type or "application/octet-stream")) for file in uploaded_files]
+                form_data = {
+                    "job_title": job_title,
+                    "job_description": job_description,
+                    "required_skills": required_skills,
+                    "preferred_skills": preferred_skills,
+                    "min_experience": str(min_experience),
+                    "education": ",".join(education),
+                }
+                response = requests.post(RANK_ENDPOINT, data=form_data, files=files_payload, timeout=300)
+                response.raise_for_status()
+                st.session_state["results"] = response.json()["candidates"]
+                st.session_state["last_job_title"] = job_title
+                st.success("Ranking complete. Open the Results tab.")
+            except requests.exceptions.ConnectionError:
+                st.error(f"Cannot connect to API at `{API_BASE_URL}`. Is the server running?\n\n`uvicorn api.main:app --reload`")
+            except requests.exceptions.Timeout:
+                st.error("The API request timed out. Try fewer resumes or check the server.")
+            except requests.exceptions.HTTPError:
+                st.error(f"API Error {response.status_code}: {response.text}")
 
-    # ── Leaderboard ──────────────────────────────────────
-    st.markdown('<div class="styled-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<div class="section-title">🏆 Leaderboard</div>', unsafe_allow_html=True)
+with results_tab:
+    candidates = st.session_state["results"]
+    if not candidates:
+        st.markdown('<div class="results-shell"><div class="section-title">No results available</div><div class="section-copy">Run a screening from the left tab to generate candidate rankings.</div></div>', unsafe_allow_html=True)
+    else:
+        top_candidate = candidates[0]
+        avg_score = sum(candidate["score_breakdown"]["final_score"] for candidate in candidates) / len(candidates)
+        strong_matches = sum(1 for candidate in candidates if "strong" in candidate["fit_category"].lower())
 
-    rows_html = ""
-    for c in candidates:
-        fit = c["fit_category"]
-        rows_html += f"""
-        <tr>
-            <td>{rank_badge(c['rank'])}</td>
-            <td><strong style="color:#e2e8f0">{c['name']}</strong><br>
-                <span style="color:#64748b;font-size:0.75rem">{c['filename']}</span></td>
-            <td><strong style="color:#63b3ed;font-size:1.1rem">{c['score_breakdown']['final_score']:.0f}</strong>
-                <span style="color:#475569">/100</span></td>
-            <td>{fit_badge(fit)}</td>
-            <td style="color:#94a3b8">{c['experience_summary']['experience_status']}</td>
-            <td style="color:#94a3b8">{c['skill_breakdown']['required_skills_match_percent']}</td>
-        </tr>"""
+        st.markdown(
+            f"""
+<div class="results-shell">
+    <div class="mini-grid">
+        <div class="mini-box"><div class="mini-label">Role</div><div class="mini-value">{st.session_state.get('last_job_title', 'Selected role')}</div></div>
+        <div class="mini-box"><div class="mini-label">Top candidate</div><div class="mini-value">{top_candidate['name']} · {top_candidate['score_breakdown']['final_score']:.0f}/100</div></div>
+        <div class="mini-box"><div class="mini-label">Strong fits</div><div class="mini-value">{strong_matches} candidates · Avg {avg_score:.0f}/100</div></div>
+    </div>
+</div>
+""",
+            unsafe_allow_html=True,
+        )
 
-    st.markdown(f"""
-    <table class="summary-table">
-        <thead><tr>
-            <th>Rank</th><th>Candidate</th><th>Score</th>
-            <th>Fit</th><th>Experience</th><th>Skills Match</th>
-        </tr></thead>
-        <tbody>{rows_html}</tbody>
-    </table>""", unsafe_allow_html=True)
+        leaderboard_tab, detail_tab = st.tabs(["Leaderboard", "Candidate detail"])
 
-    # ── Detailed Cards ────────────────────────────────────
-    st.markdown('<div class="styled-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<div class="section-title">📋 Detailed Reports</div>', unsafe_allow_html=True)
+        with leaderboard_tab:
+            rows_html = ""
+            for candidate in candidates:
+                rows_html += f"""
+                <tr>
+                    <td>{rank_badge(candidate['rank'])}</td>
+                    <td><strong>{candidate['name']}</strong><br><span class="section-copy">{candidate['filename']}</span></td>
+                    <td><strong>{candidate['score_breakdown']['final_score']:.0f}</strong></td>
+                    <td>{fit_badge(candidate['fit_category'])}</td>
+                    <td>{candidate['experience_summary']['experience_status']}</td>
+                    <td>{candidate['skill_breakdown']['required_skills_match_percent']}</td>
+                </tr>
+                """
+            st.markdown(f'<div class="results-shell"><table class="summary-table"><thead><tr><th>Rank</th><th>Candidate</th><th>Score</th><th>Fit</th><th>Experience</th><th>Skills</th></tr></thead><tbody>{rows_html}</tbody></table></div>', unsafe_allow_html=True)
 
-    for c in candidates:
-        rank  = c["rank"]
-        score = c["score_breakdown"]
-        exp   = c["experience_summary"]
-        sb    = c["skill_breakdown"]
-        emoji = "🥇" if rank==1 else "🥈" if rank==2 else "🥉" if rank==3 else "📄"
+        with detail_tab:
+            options = [f"#{candidate['rank']} {candidate['name']}" for candidate in candidates]
+            selected_label = st.selectbox("Select candidate", options, label_visibility="collapsed")
+            candidate = candidates[options.index(selected_label)]
+            score = candidate["score_breakdown"]
+            experience = candidate["experience_summary"]
+            skills = candidate["skill_breakdown"]
 
-        with st.expander(
-            f"{emoji}  #{rank} — {c['name']}  ·  Score: {score['final_score']:.0f}/100  ·  {c['fit_category']}",
-            expanded=(rank == 1)
-        ):
-            col_score, col_info = st.columns([1, 3], gap="large")
-
-            with col_score:
-                st.markdown(f"""
-                <div class="score-display">
-                    <div class="score-number">{score['final_score']:.0f}</div>
-                    <div class="score-label">Final Score / 100</div><br>
-                    {fit_badge(c['fit_category'])}
-                </div>""", unsafe_allow_html=True)
-
-            with col_info:
-                st.markdown(f"""
-                <div style="padding-top:0.5rem">
-                    <div style="font-family:'Space Grotesk',sans-serif;font-size:1.4rem;
-                         font-weight:700;color:#e2e8f0;margin-bottom:0.5rem">
-                        {rank_badge(rank)}{c['name']}
-                    </div>
-                    <div class="info-row">
-                        <div class="info-item">✉️ <strong>{c['email']}</strong></div>
-                        <div class="info-item">📞 <strong>{c['phone']}</strong></div>
-                    </div>
-                    <div style="margin-top:0.75rem">
-                        {progress_bar('Required Skills Match',  sb['required_skills_match_percent'])}
-                        {progress_bar('Preferred Skills Match', sb['preferred_skills_match_percent'])}
-                    </div>
-                </div>""", unsafe_allow_html=True)
-
-            st.markdown('<div style="height:1rem"></div>', unsafe_allow_html=True)
-            left, right = st.columns(2, gap="large")
-
+            left, right = st.columns(2, gap="medium")
             with left:
-                st.markdown('<div class="section-title">👔 Experience</div>', unsafe_allow_html=True)
-                st.markdown(f"""
-                <div class="exp-row">
-                    <div class="exp-item"><div class="exp-item-label">Required</div>
-                        <div class="exp-item-value">{exp['required_experience']}</div></div>
-                    <div class="exp-item"><div class="exp-item-label">Found</div>
-                        <div class="exp-item-value">{exp['relevant_experience_found']}</div></div>
-                    <div class="exp-item"><div class="exp-item-label">Status</div>
-                        <div class="exp-item-value">{exp['experience_status']}</div></div>
-                </div>""", unsafe_allow_html=True)
-
-                st.markdown('<br><div class="section-title">✅ Matched Skills</div>', unsafe_allow_html=True)
-                st.markdown(skill_tags(c["matched_skills"], "skill-matched"), unsafe_allow_html=True)
-
-                if c["missing_required_skills"]:
-                    st.markdown('<br><div class="section-title">❌ Missing Skills</div>', unsafe_allow_html=True)
-                    st.markdown(skill_tags(c["missing_required_skills"], "skill-missing"), unsafe_allow_html=True)
-                else:
-                    st.markdown('<br>', unsafe_allow_html=True)
-                    st.success("✅ All required skills matched!")
+                st.markdown(
+                    f"""
+<div class="detail-shell">
+    <div class="section-title">{candidate['name']}</div>
+    <div class="section-copy">{candidate['email']} | {candidate['phone']}</div>
+    <div style="margin:0.55rem 0">{fit_badge(candidate['fit_category'])}</div>
+    {progress_bar('Required skills match', skills['required_skills_match_percent'])}
+    {progress_bar('Preferred skills match', skills['preferred_skills_match_percent'])}
+</div>
+<div class="detail-shell">
+    <div class="section-title">Experience</div>
+    <div class="mini-grid">
+        <div class="mini-box"><div class="mini-label">Required</div><div class="mini-value">{experience['required_experience']}</div></div>
+        <div class="mini-box"><div class="mini-label">Found</div><div class="mini-value">{experience['relevant_experience_found']}</div></div>
+        <div class="mini-box"><div class="mini-label">Status</div><div class="mini-value">{experience['experience_status']}</div></div>
+    </div>
+</div>
+""",
+                    unsafe_allow_html=True,
+                )
+                st.markdown(f'<div class="detail-shell"><div class="section-title">Matched skills</div>{skill_tags(candidate["matched_skills"], "skill-matched")}</div>', unsafe_allow_html=True)
+                if candidate["missing_required_skills"]:
+                    st.markdown(f'<div class="detail-shell"><div class="section-title">Missing skills</div>{skill_tags(candidate["missing_required_skills"], "skill-missing")}</div>', unsafe_allow_html=True)
 
             with right:
-                st.markdown('<div class="section-title">💪 Key Strengths</div>', unsafe_allow_html=True)
-                for strength in c["key_strengths"]:
-                    st.markdown(f'<div style="color:#94a3b8;font-size:0.875rem;padding:0.25rem 0;border-bottom:1px solid rgba(255,255,255,0.04)">→ {strength}</div>', unsafe_allow_html=True)
-
-                st.markdown('<br><div class="section-title">💡 Recruiter Insight</div>', unsafe_allow_html=True)
-                st.markdown(f'<div class="insight-box">{c["recruiter_insight"]}</div>', unsafe_allow_html=True)
-
-                # ── Score Breakdown Detail ─────────────────
-                with st.expander("📊 Score Breakdown Detail"):
-                    st.markdown(f"""
-                    | Metric | Score |
-                    |---|---|
-                    | Required Skills | `{score['required_pct']}%` |
-                    | Preferred Skills | `{score['preferred_pct']}%` |
-                    | Education | `{score['degree_score']}%` |
-                    | **Final Score** | **`{score['final_score']}`** |
-                    """)
-                    if score["matched_education"]:
-                        st.markdown(f"**Matched Education:** {', '.join(score['matched_education'])}")
-                    if score["missing_preferred"]:
-                        st.markdown(f"**Missing Preferred Skills:** {', '.join(score['missing_preferred'])}")
-
+                strengths_html = "".join(f'<div class="strength-card">{item}</div>' for item in candidate["key_strengths"])
+                st.markdown(f'<div class="detail-shell"><div class="section-title">Key strengths</div><div class="strength-stack">{strengths_html}</div></div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="detail-shell"><div class="section-title">Recruiter insight</div><div class="text-card">{candidate["recruiter_insight"]}</div></div>', unsafe_allow_html=True)
+                st.markdown(
+                    f"""
+<div class="detail-shell">
+    <div class="section-title">Score breakdown</div>
+    <div class="text-card">
+        Required Skills: {score['required_pct']}%<br>
+        Preferred Skills: {score['preferred_pct']}%<br>
+        Education: {score['degree_score']}%<br>
+        Final Score: {score['final_score']}
+    </div>
+</div>
+""",
+                    unsafe_allow_html=True,
+                )

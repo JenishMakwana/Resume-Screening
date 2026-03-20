@@ -1,67 +1,30 @@
-# from rapidfuzz import fuzz
-
-
-# def skill_present(skill, resume_text):
-#     skill = skill.lower().strip()
-
-#     # 1️⃣ Direct containment
-#     if skill in resume_text:
-#         return True
-
-#     # 2️⃣ Word boundary check (avoids partial wrong matches)
-#     words = resume_text.split()
-#     if skill in words:
-#         return True
-
-#     # 3️⃣ Fuzzy partial match
-#     if fuzz.partial_ratio(skill, resume_text) > 85:
-#         return True
-
-#     return False
-
-# def calculate_match(jd_dict, resume_list):
-#     matched_education=[]
-#     text = " ".join(resume_list)
-#     for degree in jd_dict["education_requirement"]:
-#         if degree in text:
-#             matched_education.append(degree)
-        
-
-
-#     resume_text = " ".join(resume_list).lower()
-
-#     required = [s.lower().strip() for s in jd_dict.get("required_skills", [])]
-#     preferred = [s.lower().strip() for s in jd_dict.get("preferred_skills", [])]
-
-#     matched_required = []
-#     matched_preferred = []
-
-#     for skill in required:
-#         if skill_present(skill, resume_text):
-#             matched_required.append(skill)
-
-#     for skill in preferred:
-#         if skill_present(skill, resume_text):
-#             matched_preferred.append(skill)
-
-#     count=sum(1 for degree in jd_dict["education_requirement"] if degree in text)
-#     required_pct = (len(matched_required) / len(required)) * 100 if required else 0
-#     preferred_pct = (len(matched_preferred) / len(preferred)) * 100 if preferred else 0
-#     score=count/len(jd_dict["education_requirement"])*100
-#     final_score = (required_pct * 0.6) + (preferred_pct * 0.3) + (score * 0.1)
-
-#     return {
-#         "matched_required": matched_required,
-#         "matched_preferred": matched_preferred,
-#         "missing_required": list(set(required) - set(matched_required)),
-#         "required_pct": round(required_pct, 2), 
-#         "preferred_pct": round(preferred_pct, 2),
-#         "Degree_Score": round(score, 2),
-#         "final_score": round(final_score, 2),
-#     }
-
 from rapidfuzz import fuzz
 import re
+
+# ── Semantic Matching Setup (Optional) ─────────────────────────
+try:
+    from transformers import AutoTokenizer, AutoModel
+    import torch
+    import torch.nn.functional as F
+
+    TOKENIZER = AutoTokenizer.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")
+    MODEL = AutoModel.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")
+    SEMANTIC_ENABLED = True
+
+    def mean_pooling(model_output, attention_mask):
+        token_embeddings = model_output[0]
+        input_mask_expanded = attention_mask.unsqueeze(-1).expand(token_embeddings.size()).float()
+        return torch.sum(token_embeddings * input_mask_expanded, 1) / torch.clamp(input_mask_expanded.sum(1), min=1e-9)
+
+    def get_embeddings(texts: list[str]):
+        encoded_input = TOKENIZER(texts, padding=True, truncation=True, return_tensors='pt')
+        with torch.no_grad():
+            model_output = MODEL(**encoded_input)
+        embeddings = mean_pooling(model_output, encoded_input['attention_mask'])
+        return F.normalize(embeddings, p=2, dim=1)
+
+except ImportError:
+    SEMANTIC_ENABLED = False
 
 # ─────────────────────────────────────────────────────────────
 # ABBREVIATION & SYNONYM MAP
@@ -176,8 +139,6 @@ for canonical, aliases in SKILL_ALIASES.items():
 def normalize_skill(skill: str) -> list[str]:
     """
     Given a skill string, return all forms it could appear as in a resume.
-    e.g. "NLP" → ["nlp", "natural language processing"]
-    e.g. "Natural Language Processing" → ["natural language processing", "nlp"]
     """
     skill_lower = skill.lower().strip()
     forms = {skill_lower}
@@ -191,25 +152,82 @@ def normalize_skill(skill: str) -> list[str]:
     return list(forms)
 
 
-def skill_present(skill: str, resume_text: str) -> tuple[bool, str]:
+def chunk_text(text: str, chunk_size: int = 50, overlap: int = 10) -> list[str]:
     """
-    Returns (matched: bool, matched_form: str)
-    Checks all normalized forms of a skill against the resume text.
+    Splits text into overlapping chunks of words.
+    """
+    words = text.split()
+    if len(words) <= chunk_size:
+        return [text]
+    
+    chunks = []
+    for i in range(0, len(words), chunk_size - overlap):
+        chunk = " ".join(words[i : i + chunk_size])
+        chunks.append(chunk)
+        if i + chunk_size >= len(words):
+            break
+    return chunks
+
+
+class SemanticCache:
+    """
+    Caches embeddings for resume chunks to avoid redundant computations.
+    """
+    def __init__(self):
+        self.resume_hash = None
+        self.chunk_embeddings = None
+
+    def get_embeddings(self, text: str):
+        current_hash = hash(text)
+        if self.resume_hash != current_hash:
+            self.resume_hash = current_hash
+            chunks = chunk_text(text)
+            if SEMANTIC_ENABLED:
+                self.chunk_embeddings = get_embeddings(chunks)
+            else:
+                self.chunk_embeddings = None
+        return self.chunk_embeddings
+
+_CACHE = SemanticCache()
+
+
+def skill_present(skill: str, resume_text: str) -> tuple[bool, str, str]:
+    """
+    Returns (matched: bool, matched_form: str, method: str)
+    Fallback chain: alias -> regex -> fuzzy -> semantic
     """
     all_forms = normalize_skill(skill)
+    skill_lower = skill.lower().strip()
+
+    # 1. Alias lookup (via normalize_skill results)
+    # This is implicit in the other steps, but let's prioritize exact matches 
+    # of the skill or its aliases.
 
     for form in all_forms:
-        # ── 1. Word / phrase boundary match ────────────────
+        # 2. Word / phrase boundary match (Regex)
         pattern = r'\b' + re.escape(form) + r'\b'
         if re.search(pattern, resume_text):
-            return True, form
+            method = "alias" if form != skill_lower else "regex"
+            return True, form, method
 
-        # ── 3. Fuzzy match (only for multi-word skills) ─────
-        # Single-word fuzzy is too error-prone (e.g. "ai" matching "ail")
-        if len(form.split()) > 1 and fuzz.partial_ratio(form, resume_text) > 88:
-            return True, form
+        # 3. Fuzzy match
+        words_in_form = len(form.split())
+        threshold = 92 if words_in_form == 1 else 88
+        if fuzz.partial_ratio(form, resume_text) > threshold:
+            return True, form, "fuzzy"
 
-    return False, ""
+    # 4. Semantic Similarity (Last fallback)
+    if SEMANTIC_ENABLED:
+        chunk_embeddings = _CACHE.get_embeddings(resume_text)
+        if chunk_embeddings is not None:
+            skill_embedding = get_embeddings([skill_lower])
+            # cosine similarity for normalized embeddings is dot product
+            cosine_scores = torch.mm(skill_embedding, chunk_embeddings.transpose(0, 1))
+            max_score = torch.max(cosine_scores).item()
+            if max_score > 0.75:
+                return True, skill_lower, "semantic"
+
+    return False, "", ""
 
 
 def calculate_match(jd_dict: dict, resume_list: list) -> dict:
@@ -228,19 +246,22 @@ def calculate_match(jd_dict: dict, resume_list: list) -> dict:
 
     matched_required  = []
     matched_preferred = []
-    match_details     = {}   # skill → form that matched (for debugging/display)
+    match_details     = {}   # skill → form that matched
+    match_method      = {}   # skill → method used
 
     for skill in required:
-        found, form = skill_present(skill, resume_text)
+        found, form, method = skill_present(skill, resume_text)
         if found:
             matched_required.append(skill)
             match_details[skill] = form
+            match_method[skill] = method
 
     for skill in preferred:
-        found, form = skill_present(skill, resume_text)
+        found, form, method = skill_present(skill, resume_text)
         if found:
             matched_preferred.append(skill)
             match_details[skill] = form
+            match_method[skill] = method
 
     required_pct  = (len(matched_required)  / len(required))  * 100 if required  else 0
     preferred_pct = (len(matched_preferred) / len(preferred)) * 100 if preferred else 0
@@ -258,6 +279,7 @@ def calculate_match(jd_dict: dict, resume_list: list) -> dict:
         "missing_preferred":  [s for s in preferred if s not in matched_preferred],
         "matched_education":  matched_education,
         "match_details":      match_details,
+        "match_method":       match_method,
         "required_pct":       round(required_pct,  2),
         "preferred_pct":      round(preferred_pct, 2),
         "Degree_Score":       round(edu_score,      2),

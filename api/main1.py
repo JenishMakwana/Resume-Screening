@@ -183,6 +183,7 @@ async def score_resume(data: dict):
             "missing_required":  score["missing_required"],
             "missing_preferred": score["missing_preferred"],
             "matched_education": score["matched_education"],
+            "match_method":      score["match_method"],
         },
         "rank": 0,   # assigned by n8n Code node after all resumes are processed
     }
@@ -253,6 +254,7 @@ async def rank_candidates(
                     "missing_required":  score["missing_required"],
                     "missing_preferred": score["missing_preferred"],
                     "matched_education": score["matched_education"],
+                    "match_method":      score["match_method"],
                 },
                 "rank": 0,
             })

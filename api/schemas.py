@@ -52,6 +52,7 @@ class ScoreBreakdownResponse(BaseModel):
     missing_required: list[str]
     missing_preferred: list[str]
     matched_education: list[str]
+    match_method:      dict[str, str] = {}
 
 
 class CandidateResultResponse(BaseModel):
